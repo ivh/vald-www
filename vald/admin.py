@@ -1642,9 +1642,10 @@ class LinelistAdmin(admin.ModelAdmin):
         }),
         ('Default Rank Weights', {
             'fields': (
-                ('default_rank_wl', 'default_rank_gf', 'default_rank_rad'),
-                ('default_rank_stark', 'default_rank_waals', 'default_rank_lande'),
-                ('default_rank_term', 'default_rank_ext_vdw', 'default_rank_zeeman'),
+                ('default_rank_wl', 'default_rank_gf'),
+                ('default_rank_elo', 'default_rank_eup', 'default_rank_lande'),
+                ('default_rank_rad', 'default_rank_stark', 'default_rank_vdw'),
+                ('default_rank_term',),
             ),
             'classes': ('collapse',)
         }),
@@ -1732,9 +1733,10 @@ class ConfigLinelistAdmin(admin.ModelAdmin):
         }),
         ('Rank Weights', {
             'fields': (
-                ('rank_wl', 'rank_gf', 'rank_rad'),
-                ('rank_stark', 'rank_waals', 'rank_lande'),
-                ('rank_term', 'rank_ext_vdw', 'rank_zeeman'),
+                ('rank_wl', 'rank_gf'),
+                ('rank_elo', 'rank_eup', 'rank_lande'),
+                ('rank_rad', 'rank_stark', 'rank_vdw'),
+                ('rank_term',),
             ),
             'classes': ('collapse',)
         }),

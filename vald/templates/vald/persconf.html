@@ -4,6 +4,7 @@
 {% block content_class %}{% endblock %}
 
 {% block content %}
+{% rank_columns as rank_cols %}
 <div class="pagehead">
   <div class="pagehead-titles">
     <h1>Linelist configuration</h1>
@@ -101,15 +102,7 @@ The POST fields are unchanged: action from the button, editid from here.
         <th scope="col">ID</th>
         <th scope="col">Active</th>
         <th scope="col">Name</th>
-        <th scope="col">WL</th>
-        <th scope="col">gf</th>
-        <th scope="col">rad</th>
-        <th scope="col">stark</th>
-        <th scope="col">waals</th>
-        <th scope="col">lande</th>
-        <th scope="col">term</th>
-        <th scope="col">vdw</th>
-        <th scope="col">zeeman</th>
+        {% for header, label in rank_cols %}<th scope="col" title="{{ label }} rank">{{ header }}</th>{% endfor %}
         <th scope="col">Options</th>
       </tr>
     </thead>
@@ -124,15 +117,9 @@ The POST fields are unchanged: action from the button, editid from here.
                  {% if linelist.is_enabled %}checked{% endif %}>
         </td>
         <td>{{ linelist.name }}</td>
-        <td{% if linelist|get_mod_flag:0 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-0" size="2" aria-label="WL rank for {{ linelist.name }}" value="{{ linelist|get_param:0 }}"></td>
-        <td{% if linelist|get_mod_flag:1 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-1" size="2" aria-label="gf rank for {{ linelist.name }}" value="{{ linelist|get_param:1 }}"></td>
-        <td{% if linelist|get_mod_flag:2 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-2" size="2" aria-label="rad rank for {{ linelist.name }}" value="{{ linelist|get_param:2 }}"></td>
-        <td{% if linelist|get_mod_flag:3 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-3" size="2" aria-label="stark rank for {{ linelist.name }}" value="{{ linelist|get_param:3 }}"></td>
-        <td{% if linelist|get_mod_flag:4 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-4" size="2" aria-label="waals rank for {{ linelist.name }}" value="{{ linelist|get_param:4 }}"></td>
-        <td{% if linelist|get_mod_flag:5 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-5" size="2" aria-label="lande rank for {{ linelist.name }}" value="{{ linelist|get_param:5 }}"></td>
-        <td{% if linelist|get_mod_flag:6 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-6" size="2" aria-label="term rank for {{ linelist.name }}" value="{{ linelist|get_param:6 }}"></td>
-        <td{% if linelist|get_mod_flag:7 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-7" size="2" aria-label="vdw rank for {{ linelist.name }}" value="{{ linelist|get_param:7 }}"></td>
-        <td{% if linelist|get_mod_flag:8 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-8" size="2" aria-label="zeeman rank for {{ linelist.name }}" value="{{ linelist|get_param:8 }}"></td>
+        {% for header, label in rank_cols %}
+        <td{% if linelist|get_mod_flag:forloop.counter0 %} class="modified_data"{% endif %}><input type="text" form="editrow" name="edit-val-{{ forloop.counter0 }}" size="2" aria-label="{{ label }} rank for {{ linelist.name }}" value="{{ linelist|get_param:forloop.counter0 }}"></td>
+        {% endfor %}
         <td class="rowactions">
           <button type="submit" form="editrow" name="action" value="save" class="btn-primary">Save</button>
           <button type="submit" form="editrow" name="action" value="cancel">Cancel</button>
@@ -145,15 +132,9 @@ The POST fields are unchanged: action from the button, editid from here.
         <td class="num">{{ linelist.id }}</td>
         <td{% if linelist.mod_comment %} class="modified_data"{% endif %}>{% if linelist.is_enabled %}yes{% else %}<span class="faint">no</span>{% endif %}</td>
         <td>{{ linelist.name }}</td>
-        <td{% if linelist|get_mod_flag:0 %} class="modified_data"{% endif %}>{{ linelist|get_param:0 }}</td>
-        <td{% if linelist|get_mod_flag:1 %} class="modified_data"{% endif %}>{{ linelist|get_param:1 }}</td>
-        <td{% if linelist|get_mod_flag:2 %} class="modified_data"{% endif %}>{{ linelist|get_param:2 }}</td>
-        <td{% if linelist|get_mod_flag:3 %} class="modified_data"{% endif %}>{{ linelist|get_param:3 }}</td>
-        <td{% if linelist|get_mod_flag:4 %} class="modified_data"{% endif %}>{{ linelist|get_param:4 }}</td>
-        <td{% if linelist|get_mod_flag:5 %} class="modified_data"{% endif %}>{{ linelist|get_param:5 }}</td>
-        <td{% if linelist|get_mod_flag:6 %} class="modified_data"{% endif %}>{{ linelist|get_param:6 }}</td>
-        <td{% if linelist|get_mod_flag:7 %} class="modified_data"{% endif %}>{{ linelist|get_param:7 }}</td>
-        <td{% if linelist|get_mod_flag:8 %} class="modified_data"{% endif %}>{{ linelist|get_param:8 }}</td>
+        {% for header, label in rank_cols %}
+        <td{% if linelist|get_mod_flag:forloop.counter0 %} class="modified_data"{% endif %}>{{ linelist|get_param:forloop.counter0 }}</td>
+        {% endfor %}
         <td class="rowactions">
           {% if not editid %}
           <form method="post" action="{% url 'vald:persconf' %}">

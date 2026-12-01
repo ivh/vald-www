@@ -16,6 +16,7 @@ import re
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from vald.models import Linelist, Config, ConfigLinelist
+from vald.ranks import RANK_FIELDS, DEFAULT_RANK_FIELDS
 from vald.persconfig import PCONF_DEFAULT, PCONF_PERSONAL
 
 
@@ -122,15 +123,7 @@ class Command(BaseCommand):
                         'element_min': entry['element_min'],
                         'element_max': entry['element_max'],
                         'default_priority': entry['priority'],
-                        'default_rank_wl': entry['ranks'][0],
-                        'default_rank_gf': entry['ranks'][1],
-                        'default_rank_rad': entry['ranks'][2],
-                        'default_rank_stark': entry['ranks'][3],
-                        'default_rank_waals': entry['ranks'][4],
-                        'default_rank_lande': entry['ranks'][5],
-                        'default_rank_term': entry['ranks'][6],
-                        'default_rank_ext_vdw': entry['ranks'][7],
-                        'default_rank_zeeman': entry['ranks'][8],
+                        **dict(zip(DEFAULT_RANK_FIELDS, entry['ranks'])),
                         'is_molecular': '/MOLECULES/' in entry['path'],
                     }
                 )
@@ -192,15 +185,7 @@ class Command(BaseCommand):
                         is_enabled=entry['enabled'],
                         mergeable=entry['mergeable'],
                         replacement_window=entry.get('replacement_window', 0.05),
-                        rank_wl=entry['ranks'][0],
-                        rank_gf=entry['ranks'][1],
-                        rank_rad=entry['ranks'][2],
-                        rank_stark=entry['ranks'][3],
-                        rank_waals=entry['ranks'][4],
-                        rank_lande=entry['ranks'][5],
-                        rank_term=entry['ranks'][6],
-                        rank_ext_vdw=entry['ranks'][7],
-                        rank_zeeman=entry['ranks'][8],
+                        **dict(zip(RANK_FIELDS, entry['ranks'])),
                     )
                 except Linelist.DoesNotExist:
                     self.stderr.write(

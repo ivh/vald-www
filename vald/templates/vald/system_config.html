@@ -1,8 +1,10 @@
 {% extends "vald/base.html" %}
+{% load vald_extras %}
 
 {% block content_class %}{% endblock %}
 
 {% block content %}
+{% rank_columns as rank_cols %}
 <div class="pagehead">
   <div class="pagehead-titles">
     <h1>{{ config.name }}</h1>
@@ -28,15 +30,7 @@ from a copy of one of these.</p>
         <th scope="col">ID</th>
         <th scope="col">Active</th>
         <th scope="col">Name</th>
-        <th scope="col">WL</th>
-        <th scope="col">gf</th>
-        <th scope="col">rad</th>
-        <th scope="col">stark</th>
-        <th scope="col">waals</th>
-        <th scope="col">lande</th>
-        <th scope="col">term</th>
-        <th scope="col">vdw</th>
-        <th scope="col">zeeman</th>
+        {% for header, label in rank_cols %}<th scope="col" title="{{ label }} rank">{{ header }}</th>{% endfor %}
       </tr>
     </thead>
     <tbody>

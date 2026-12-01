@@ -8,6 +8,8 @@ from pathlib import Path
 import secrets
 import uuid
 
+from .ranks import RANK_FIELDS, DEFAULT_RANK_FIELDS
+
 
 class Request(models.Model):
     """Track all extraction/query requests - works for all request types"""
@@ -611,18 +613,22 @@ class Linelist(models.Model):
     default_priority = models.IntegerField(default=1000)
     
     # Default rank weights (0-9, higher = better quality; the shipped
-    # default.cfg uses 0 for 'no data' on 19 entries)
-    # These are used when merging duplicate lines from multiple sources
-    default_rank_wl = models.IntegerField(default=3, help_text="Wavelength quality rank (0-9)")
-    default_rank_gf = models.IntegerField(default=3, help_text="Oscillator strength quality rank")
-    default_rank_rad = models.IntegerField(default=3, help_text="Radiative damping quality rank")
-    default_rank_stark = models.IntegerField(default=3, help_text="Stark damping quality rank")
-    default_rank_waals = models.IntegerField(default=3, help_text="Van der Waals damping quality rank")
-    default_rank_lande = models.IntegerField(default=3, help_text="Lande factor quality rank")
-    default_rank_term = models.IntegerField(default=3, help_text="Term designation quality rank")
-    default_rank_ext_vdw = models.IntegerField(default=3, help_text="Extended VdW quality rank")
-    default_rank_zeeman = models.IntegerField(default=3, help_text="Zeeman data quality rank")
-    
+    # default.cfg uses 0 for 'no data' on 19 entries), in preselect5's order -
+    # see vald/ranks.py. Used when merging duplicate lines from multiple sources.
+    default_rank_wl = models.IntegerField(default=3, help_text="Wavelength rank (0-9)")
+    default_rank_gf = models.IntegerField(default=3, help_text="Oscillator strength (log gf) rank")
+    default_rank_elo = models.IntegerField(default=3, help_text="Lower level energy rank")
+    default_rank_eup = models.IntegerField(default=3, help_text="Upper level energy rank")
+    default_rank_lande = models.IntegerField(default=3, help_text="Landé factor rank")
+    default_rank_rad = models.IntegerField(default=3, help_text="Radiative damping rank")
+    default_rank_stark = models.IntegerField(default=3, help_text="Stark damping rank")
+    default_rank_vdw = models.IntegerField(default=3, help_text="Van der Waals damping rank")
+    default_rank_term = models.IntegerField(default=3, help_text="Term designation rank")
+
+    @property
+    def default_ranks(self):
+        return [getattr(self, f) for f in DEFAULT_RANK_FIELDS]
+
     # Metadata
     is_active = models.BooleanField(default=True, help_text="Whether this linelist is currently available")
     notes = models.TextField(blank=True)
@@ -782,10 +788,7 @@ class Config(models.Model):
             else:
                 prefix = ""
             
-            # Build rank weights string
-            ranks = f"{cl.rank_wl},{cl.rank_gf},{cl.rank_rad},{cl.rank_stark},"
-            ranks += f"{cl.rank_waals},{cl.rank_lande},{cl.rank_term},"
-            ranks += f"{cl.rank_ext_vdw},{cl.rank_zeeman}"
+            ranks = ','.join(str(r) for r in cl.ranks)
             
             # Format: 'path', priority, elem_min, elem_max, mergeable, ranks, 'name'
             line = f"{prefix}'{cl.linelist.path}', {cl.priority}, "
@@ -845,17 +848,29 @@ class ConfigLinelist(models.Model):
     replacement_window = models.FloatField(default=0.05,
                                            help_text="Wavelength tolerance for merging (Å)")
     
-    # Override rank weights (if different from linelist defaults)
-    rank_wl = models.IntegerField(default=3)
-    rank_gf = models.IntegerField(default=3)
-    rank_rad = models.IntegerField(default=3)
-    rank_stark = models.IntegerField(default=3)
-    rank_waals = models.IntegerField(default=3)
-    rank_lande = models.IntegerField(default=3)
-    rank_term = models.IntegerField(default=3)
-    rank_ext_vdw = models.IntegerField(default=3)
-    rank_zeeman = models.IntegerField(default=3)
-    
+    # In preselect5's order - see vald/ranks.py
+    rank_wl = models.IntegerField(default=3, help_text="Wavelength rank (0-9)")
+    rank_gf = models.IntegerField(default=3, help_text="Oscillator strength (log gf) rank")
+    rank_elo = models.IntegerField(default=3, help_text="Lower level energy rank")
+    rank_eup = models.IntegerField(default=3, help_text="Upper level energy rank")
+    rank_lande = models.IntegerField(default=3, help_text="Landé factor rank")
+    rank_rad = models.IntegerField(default=3, help_text="Radiative damping rank")
+    rank_stark = models.IntegerField(default=3, help_text="Stark damping rank")
+    rank_vdw = models.IntegerField(default=3, help_text="Van der Waals damping rank")
+    rank_term = models.IntegerField(default=3, help_text="Term designation rank")
+
+    @property
+    def ranks(self):
+        return [getattr(self, f) for f in RANK_FIELDS]
+
+    @ranks.setter
+    def ranks(self, values):
+        values = list(values)
+        if len(values) != len(RANK_FIELDS):
+            raise ValueError(f'expected {len(RANK_FIELDS)} ranks, got {len(values)}')
+        for field, value in zip(RANK_FIELDS, values):
+            setattr(self, field, value)
+
     class Meta:
         verbose_name = "Config Linelist"
         verbose_name_plural = "Config Linelists"
@@ -865,27 +880,3 @@ class ConfigLinelist(models.Model):
     def __str__(self):
         status = "" if self.is_enabled else " (disabled)"
         return f"{self.config.name}: {self.linelist.name} @ priority {self.priority}{status}"
-    
-    def save(self, *args, **kwargs):
-        # If rank weights are default (3), inherit from linelist
-        if not self.pk:  # New record
-            ll = self.linelist
-            if self.rank_wl == 3:
-                self.rank_wl = ll.default_rank_wl
-            if self.rank_gf == 3:
-                self.rank_gf = ll.default_rank_gf
-            if self.rank_rad == 3:
-                self.rank_rad = ll.default_rank_rad
-            if self.rank_stark == 3:
-                self.rank_stark = ll.default_rank_stark
-            if self.rank_waals == 3:
-                self.rank_waals = ll.default_rank_waals
-            if self.rank_lande == 3:
-                self.rank_lande = ll.default_rank_lande
-            if self.rank_term == 3:
-                self.rank_term = ll.default_rank_term
-            if self.rank_ext_vdw == 3:
-                self.rank_ext_vdw = ll.default_rank_ext_vdw
-            if self.rank_zeeman == 3:
-                self.rank_zeeman = ll.default_rank_zeeman
-        super().save(*args, **kwargs)

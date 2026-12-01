@@ -5,6 +5,7 @@ Uses Linelist, Config, and ConfigLinelist models instead of .cfg files.
 """
 from django.db import transaction
 from .models import Linelist, Config, ConfigLinelist
+from .ranks import RANK_FIELDS
 
 # Quality rank weights, as observed in the shipped default.cfg: 0 through 9.
 # The lower bound is 0, not 1 - the real default has 19 entries with a rank of 0
@@ -103,15 +104,7 @@ def create_user_config(user, source=None):
                 is_enabled=cl.is_enabled,
                 mergeable=cl.mergeable,
                 replacement_window=cl.replacement_window,
-                rank_wl=cl.rank_wl,
-                rank_gf=cl.rank_gf,
-                rank_rad=cl.rank_rad,
-                rank_stark=cl.rank_stark,
-                rank_waals=cl.rank_waals,
-                rank_lande=cl.rank_lande,
-                rank_term=cl.rank_term,
-                rank_ext_vdw=cl.rank_ext_vdw,
-                rank_zeeman=cl.rank_zeeman,
+                **{f: getattr(cl, f) for f in RANK_FIELDS},
             )
     
     return user_config
@@ -243,11 +236,7 @@ def get_linelists_for_display(config):
             'mergeable': cl.mergeable,
             'element_min': cl.linelist.element_min,
             'element_max': cl.linelist.element_max,
-            'ranks': [
-                cl.rank_wl, cl.rank_gf, cl.rank_rad, cl.rank_stark,
-                cl.rank_waals, cl.rank_lande, cl.rank_term,
-                cl.rank_ext_vdw, cl.rank_zeeman
-            ],
+            'ranks': cl.ranks,
             'config_linelist_id': cl.id,
         })
     
@@ -290,16 +279,7 @@ def update_config_linelist(linelist_id, user, is_enabled=None, ranks=None):
             cl.is_enabled = is_enabled
         
         if ranks and len(ranks) == 9:
-            ranks = [clamp_rank(r) for r in ranks]
-            cl.rank_wl = ranks[0]
-            cl.rank_gf = ranks[1]
-            cl.rank_rad = ranks[2]
-            cl.rank_stark = ranks[3]
-            cl.rank_waals = ranks[4]
-            cl.rank_lande = ranks[5]
-            cl.rank_term = ranks[6]
-            cl.rank_ext_vdw = ranks[7]
-            cl.rank_zeeman = ranks[8]
+            cl.ranks = [clamp_rank(r) for r in ranks]
         
         cl.save()
         return True
@@ -344,15 +324,7 @@ def restore_linelist_to_default(linelist_id, user):
         cl.priority = default_cl.priority
         cl.mergeable = default_cl.mergeable
         cl.replacement_window = default_cl.replacement_window
-        cl.rank_wl = default_cl.rank_wl
-        cl.rank_gf = default_cl.rank_gf
-        cl.rank_rad = default_cl.rank_rad
-        cl.rank_stark = default_cl.rank_stark
-        cl.rank_waals = default_cl.rank_waals
-        cl.rank_lande = default_cl.rank_lande
-        cl.rank_term = default_cl.rank_term
-        cl.rank_ext_vdw = default_cl.rank_ext_vdw
-        cl.rank_zeeman = default_cl.rank_zeeman
+        cl.ranks = default_cl.ranks
         cl.save()
         
         return True
@@ -382,17 +354,7 @@ def get_modification_flags(user_config, default_config):
         
         mod = {
             'is_enabled': cl.is_enabled != default_cl.is_enabled,
-            'ranks': [
-                cl.rank_wl != default_cl.rank_wl,
-                cl.rank_gf != default_cl.rank_gf,
-                cl.rank_rad != default_cl.rank_rad,
-                cl.rank_stark != default_cl.rank_stark,
-                cl.rank_waals != default_cl.rank_waals,
-                cl.rank_lande != default_cl.rank_lande,
-                cl.rank_term != default_cl.rank_term,
-                cl.rank_ext_vdw != default_cl.rank_ext_vdw,
-                cl.rank_zeeman != default_cl.rank_zeeman,
-            ],
+            'ranks': [a != b for a, b in zip(cl.ranks, default_cl.ranks)],
         }
         mod['any'] = mod['is_enabled'] or any(mod['ranks'])
         modifications[cl.linelist_id] = mod

@@ -96,3 +96,10 @@ def request_type_label(value):
     than hidden, which is what makes a bad row visible instead of blank.
     """
     return REQUEST_TYPE_LABELS.get(value, value)
+
+
+@register.simple_tag
+def rank_columns():
+    """(header, full label) for each rank, in the order preselect5 uses."""
+    from vald.ranks import RANKS
+    return [(header, label) for _, header, label in RANKS]

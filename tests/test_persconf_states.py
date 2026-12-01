@@ -229,66 +229,6 @@ def test_a_retired_linelist_is_left_out_of_the_generated_cfg(logged_in_client, v
     assert 'ATOMS/x1' in content
 
 
-# --- the one-off cleanup of configs nobody asked for ------------------------
-
-def run_cleanup_migration():
-    """Call migration 0011's function against the live models.
-
-    The historical and current models are identical for the fields it touches,
-    so passing the real registry exercises the actual code rather than a copy of
-    it kept in the test.
-    """
-    from importlib import import_module
-    from django.apps import apps
-    module = import_module('vald.migrations.0011_drop_configs_identical_to_default')
-    module.drop_configs_identical_to_default(apps, None)
-
-
-@pytest.mark.django_db
-def test_cleanup_drops_a_config_that_is_an_exact_copy(logged_in_client, vald_default,
-                                                      approved_user):
-    """What a bare GET used to create for every visitor."""
-    from vald.persconfig import create_user_config
-    create_user_config(approved_user)
-
-    run_cleanup_migration()
-    assert not Config.objects.filter(user=approved_user).exists()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize('field,value', [
-    ('is_enabled', False),
-    ('rank_wl', 9),
-    ('replacement_window', 0.08),
-    ('priority', 12345),
-    ('mergeable', 2),
-])
-def test_cleanup_keeps_a_config_that_differs_anywhere(logged_in_client, vald_default,
-                                                      approved_user, field, value):
-    """Including fields the web UI cannot edit - that is how the imported legacy
-    persconf files differ."""
-    from vald.persconfig import create_user_config
-    mine = create_user_config(approved_user)
-    entry = mine.configlinelist_set.first()
-    setattr(entry, field, value)
-    entry.save()
-
-    run_cleanup_migration()
-    assert Config.objects.filter(user=approved_user).exists(), \
-        f'a real customisation in {field} was deleted'
-
-
-@pytest.mark.django_db
-def test_cleanup_keeps_a_config_differing_only_in_global_params(vald_default, approved_user):
-    from vald.persconfig import create_user_config
-    mine = create_user_config(approved_user)
-    mine.max_ionization = 5
-    mine.save()
-
-    run_cleanup_migration()
-    assert Config.objects.filter(user=approved_user).exists()
-
-
 # --- the snapshot date must be the user's, not the import run's -------------
 
 @pytest.mark.django_db

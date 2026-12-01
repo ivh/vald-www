@@ -24,6 +24,7 @@ from django.db import transaction
 from django.utils.timezone import get_current_timezone
 
 from vald.models import User, Config, ConfigLinelist, Linelist, UserPreferences
+from vald.ranks import RANK_FIELDS, RANK_NAMES, unshift_ranks
 
 
 HTMLDEFS_SUFFIX = '-HTMLdefs.cfg'
@@ -232,29 +233,10 @@ class Command(BaseCommand):
 
         self.stdout.write(f'Importing {filepath.name} for user: {user.name}')
 
-        # Parse the config file
-        global_params, linelist_entries = self._parse_cfg_file(filepath)
+        global_params, linelist_entries = self.read_entries(filepath)
 
         if not linelist_entries:
             raise CommandError(f'No linelists found in {filepath}')
-
-        # A legacy file may name the same linelist twice. ConfigLinelist is
-        # unique on (config, linelist), so creating both raised IntegrityError
-        # and - before the per-file guard above - aborted the whole run. Keep the
-        # first occurrence: the file's order is its read order, so the first is
-        # the one preselect5 would have reached first.
-        seen = {}
-        duplicates = []
-        for entry in linelist_entries:
-            if entry['path'] in seen:
-                duplicates.append(entry['path'])
-            else:
-                seen[entry['path']] = entry
-        if duplicates:
-            self.stdout.write(self.style.WARNING(
-                f'  {len(duplicates)} duplicate linelist(s), keeping the first '
-                f'of each: {", ".join(sorted(set(duplicates)))}'))
-        linelist_entries = list(seen.values())
 
         self.stdout.write(f'  Found {len(linelist_entries)} linelists')
 
@@ -263,28 +245,10 @@ class Command(BaseCommand):
         if not default_config:
             raise CommandError('No default config in database. Run import_default_config first.')
 
-        # Build lookup of default linelist settings
-        default_lookup = {}
-        for cl in default_config.configlinelist_set.select_related('linelist'):
-            default_lookup[cl.linelist.path] = cl
+        default_lookup = self.default_lookup(default_config)
+        self.repair_shifted(linelist_entries, default_lookup)
 
-        # Find differences from default
-        differences = []
-        for entry in linelist_entries:
-            default_cl = default_lookup.get(entry['path'])
-            if not default_cl:
-                self.stdout.write(
-                    self.style.WARNING(f"  Unknown linelist: {entry['path']}")
-                )
-                continue
-
-            diffs = self._compare_entry(entry, default_cl)
-            if diffs:
-                differences.append({
-                    'entry': entry,
-                    'default_cl': default_cl,
-                    'diffs': diffs,
-                })
+        differences = self.differences(linelist_entries, default_lookup)
 
         if not differences:
             self.stdout.write('  No differences from default config')
@@ -322,32 +286,83 @@ class Command(BaseCommand):
             )
 
             # Copy all entries from file (not just differences)
-            for entry in linelist_entries:
-                try:
-                    linelist = Linelist.objects.get(path=entry['path'])
-                    ConfigLinelist.objects.create(
-                        config=user_config,
-                        linelist=linelist,
-                        priority=entry['priority'],
-                        is_enabled=entry['enabled'],
-                        mergeable=entry['mergeable'],
-                        replacement_window=entry.get('replacement_window', 0.05),
-                        rank_wl=entry['ranks'][0],
-                        rank_gf=entry['ranks'][1],
-                        rank_rad=entry['ranks'][2],
-                        rank_stark=entry['ranks'][3],
-                        rank_waals=entry['ranks'][4],
-                        rank_lande=entry['ranks'][5],
-                        rank_term=entry['ranks'][6],
-                        rank_ext_vdw=entry['ranks'][7],
-                        rank_zeeman=entry['ranks'][8],
-                    )
-                except Linelist.DoesNotExist:
-                    pass  # Skip unknown linelists
+            self.create_rows(user_config, linelist_entries)
 
         self.stdout.write(
             self.style.SUCCESS(f'  Imported config for {user.name}')
         )
+
+    def read_entries(self, filepath):
+        """(global_params, linelist entries) from a personal .cfg, deduplicated.
+
+        Shifted lines still have None for their last two ranks; see
+        repair_shifted().
+        """
+        global_params, linelist_entries = self._parse_cfg_file(filepath)
+
+        # A legacy file may name the same linelist twice. ConfigLinelist is
+        # unique on (config, linelist), so creating both raised IntegrityError
+        # and - before the per-file guard in _import_batch - aborted the whole run. Keep the
+        # first occurrence: the file's order is its read order, so the first is
+        # the one preselect5 would have reached first.
+        seen = {}
+        duplicates = []
+        for entry in linelist_entries:
+            if entry['path'] in seen:
+                duplicates.append(entry['path'])
+            else:
+                seen[entry['path']] = entry
+        if duplicates:
+            self.stdout.write(self.style.WARNING(
+                f'  {len(duplicates)} duplicate linelist(s), keeping the first '
+                f'of each: {", ".join(sorted(set(duplicates)))}'))
+        return global_params, list(seen.values())
+
+    @staticmethod
+    def default_lookup(default_config):
+        return {cl.linelist.path: cl
+                for cl in default_config.configlinelist_set.select_related('linelist')}
+
+    def repair_shifted(self, entries, default_lookup):
+        shifted = [e for e in entries if e['shifted']]
+        for entry in shifted:
+            self._fill_lost_ranks(entry, default_lookup.get(entry['path']))
+        if shifted:
+            self.stdout.write(self.style.WARNING(
+                f'  {len(shifted)} line(s) with ranks shifted by the legacy updater, '
+                f'repaired; their vdW and term ranks are the default\'s'))
+        return len(shifted)
+
+    def differences(self, entries, default_lookup):
+        """Entries that differ from the default, as dicts with their diffs."""
+        differences = []
+        for entry in entries:
+            default_cl = default_lookup.get(entry['path'])
+            if not default_cl:
+                self.stdout.write(
+                    self.style.WARNING(f"  Unknown linelist: {entry['path']}")
+                )
+                continue
+            diffs = self._compare_entry(entry, default_cl)
+            if diffs:
+                differences.append({'entry': entry, 'default_cl': default_cl, 'diffs': diffs})
+        return differences
+
+    @staticmethod
+    def create_rows(config, entries):
+        linelists = Linelist.objects.in_bulk([e['path'] for e in entries], field_name='path')
+        ConfigLinelist.objects.bulk_create([
+            ConfigLinelist(
+                config=config,
+                linelist=linelists[entry['path']],
+                priority=entry['priority'],
+                is_enabled=entry['enabled'],
+                mergeable=entry['mergeable'],
+                replacement_window=entry.get('replacement_window', 0.05),
+                **dict(zip(RANK_FIELDS, entry['ranks'])),
+            )
+            for entry in entries if entry['path'] in linelists  # skip unknown linelists
+        ])
 
     def _find_user_by_filename(self, name_from_file):
         """Find user whose name matches filename (spaces removed)."""
@@ -435,19 +450,24 @@ class Command(BaseCommand):
             return None
 
         try:
-            return {
-                'path': path,
-                'name': name,
-                'priority': int(numbers[0]),
-                'element_min': int(numbers[1]),
-                'element_max': int(numbers[2]),
-                'mergeable': int(numbers[3]),
-                'ranks': [int(numbers[i]) for i in range(4, 13)],
-                'enabled': enabled,
-                'replacement_window': replacement_window,
-            }
+            element_max, mergeable = int(numbers[2]), int(numbers[3])
+            ranks = [int(numbers[i]) for i in range(4, 13)]
         except (ValueError, IndexError):
             return None
+        unshifted = unshift_ranks(element_max, mergeable, ranks)
+        return {
+            'path': path,
+            'name': name,
+            'priority': int(numbers[0]),
+            'element_min': int(numbers[1]),
+            'element_max': element_max,
+            'mergeable': mergeable,
+            # The last two are None on a shifted line, until _fill_lost_ranks
+            'ranks': unshifted or ranks,
+            'shifted': unshifted is not None,
+            'enabled': enabled,
+            'replacement_window': replacement_window,
+        }
 
     def _compare_entry(self, entry, default_cl):
         """Compare entry to default ConfigLinelist, return list of differences."""
@@ -456,15 +476,23 @@ class Command(BaseCommand):
         if entry['enabled'] != default_cl.is_enabled:
             diffs.append('enabled' if entry['enabled'] else 'disabled')
 
-        rank_names = ['wl', 'gf', 'rad', 'stark', 'waals', 'lande', 'term', 'ext_vdw', 'zeeman']
-        default_ranks = [
-            default_cl.rank_wl, default_cl.rank_gf, default_cl.rank_rad,
-            default_cl.rank_stark, default_cl.rank_waals, default_cl.rank_lande,
-            default_cl.rank_term, default_cl.rank_ext_vdw, default_cl.rank_zeeman,
-        ]
-
-        for i, (entry_rank, default_rank) in enumerate(zip(entry['ranks'], default_ranks)):
+        for name, entry_rank, default_rank in zip(RANK_NAMES, entry['ranks'], default_cl.ranks):
             if entry_rank != default_rank:
-                diffs.append(f'rank_{rank_names[i]}')
+                diffs.append(f'rank_{name}')
 
         return diffs
+
+    def _fill_lost_ranks(self, entry, default_cl):
+        """Supply the two ranks a shifted line lost, from the default.
+
+        Nothing else knows what they were. For all but four of the shifted
+        lines in the legacy files the surviving seven are the default's anyway.
+        """
+        if default_cl is not None:
+            fill = default_cl.ranks
+        else:
+            linelist = Linelist.objects.filter(path=entry['path']).first()
+            if linelist is None:
+                return  # unknown linelist, skipped at creation anyway
+            fill = linelist.default_ranks
+        entry['ranks'] = [f if r is None else r for r, f in zip(entry['ranks'], fill)]

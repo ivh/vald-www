@@ -90,8 +90,7 @@ actually running", which the inline cannot show.
     <table>
       <tr>
         <th>Linelist</th><th>Active</th>
-        <th>WL</th><th>gf</th><th>rad</th><th>stark</th><th>waals</th>
-        <th>lande</th><th>term</th><th>vdw</th><th>zeeman</th>
+        {% rank_columns as rank_cols %}{% for header, label in rank_cols %}<th title="{{ label }} rank">{{ header }}</th>{% endfor %}
       </tr>
       {% for linelist in linelists %}
       <tr>
