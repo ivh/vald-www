@@ -138,26 +138,35 @@ interface's `config/site_config_local.php` (kept for reference under
 ```bash
 cp secrets.txt.example secrets.txt
 chmod 600 secrets.txt
-$EDITOR secrets.txt      # at minimum: SECRET_KEY, VALD_HOME, VALD_ALLOWED_HOSTS
+$EDITOR secrets.txt      # every key: replace each example.org placeholder
 ```
 
-Every value has an Uppsala default in `vald_web/settings_deploy.py`, so an
-existing deployment keeps working unchanged. See the comments in
+Only `SECRET_KEY` and `VALD_HOME` are strictly required. Any other key left out
+falls back to the Uppsala value in `vald_web/settings_deploy.py`, which on a
+mirror means links in emails pointing at Uppsala and error mail going to the
+Uppsala webmaster, so a mirror should set them all. See the comments in
 `secrets.txt.example` for the full list — site name, hostnames, trusted origins,
 base URL, URL prefix, and the three contact addresses.
 
-`VALD_URL_PREFIX` is the sub-path the app is served under (empty for the site
-root, `/new` while the legacy PHP interface still held the root). The session and
+`VALD_URL_PREFIX` is the sub-path the app is served under: empty for the site
+root, which is what `vald.caddy` serves and what both the example and the
+default now say. (Uppsala used `/new` while the legacy PHP interface still held
+the root.) The session and
 CSRF cookie paths and `STATIC_URL` all derive from it, so it is the only place
 the prefix is configured — but changing it signs out every logged-in user,
 because the cookie paths change with it. It has to agree with the web server:
 `vald.caddy` assumes the empty prefix, and keeps redirecting `/new/*` to the root
-because completion emails sent under the old prefix live on in mailboxes.
+because completion emails sent under the old prefix live on in mailboxes. A
+prefix that disagrees with the web server is not obviously broken: pages render,
+but the stylesheet, every link and every form point under the prefix. Behind
+`vald.caddy` the form POSTs hit the `/new/*` redirect, which browsers follow as
+a GET without the form data, so logins and password resets silently do nothing
+and Django logs no error.
 
-Values are read both by systemd (`EnvironmentFile=`) and by `bin/vald-manage`
-(which sources the file with `sh`), so **any value containing a space must be
-double-quoted** — an unquoted space makes `sh` try to execute the rest of the
-line and abort.
+Values are read both by systemd (`EnvironmentFile=`) and by `bin/vald-manage`,
+which parses the file as data rather than sourcing it, so shell metacharacters
+in a value are harmless. Wrap a value containing spaces in double quotes; both
+readers strip one layer of them.
 
 `bin/vald-manage` needs no editing: it derives the application directory from its
 own location and reads `VALD_HOME` from `secrets.txt`. Set `VALD_APP_DIR` if you
@@ -173,6 +182,15 @@ sed -i -e 's#/home/vald/vald-www\.git#/srv/vald/app#g' \
 ```
 
 Also check `User=`/`Group=` in all three units.
+
+`vald.caddy` has the same problem and more: besides Uppsala's paths it carries
+Uppsala-only blocks (the VAMDC sockets), so a mirror adapts it rather than
+importing it as is. Caddy serves `staticfiles/` and the results directory
+straight off disk as its own user, so that user needs read access to them and
+search (`x`) permission on every directory above. A home directory at mode 700
+is the usual culprit; Caddy then answers 403 for `/static/*`, and the site
+renders unstyled with no error in either log. `namei -l <path to style.css>`
+shows which directory blocks it.
 
 ### Installing the timers
 
@@ -374,6 +392,12 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'localhost'
 EMAIL_PORT = 25
 ```
+
+So every site needs an MTA (postfix, exim) listening on port 25 that relays
+outward. The same path carries activation and password-reset mail. A failed send
+does not always reach the log (the password-reset page only shows the error to
+the user), so test it directly:
+`bin/vald-manage sendtestemail you@example.org`.
 
 ### Converted downloads
 

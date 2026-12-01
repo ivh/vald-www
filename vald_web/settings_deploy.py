@@ -158,7 +158,7 @@ USE_TZ = True
 #
 # NB changing it invalidates every existing session and CSRF token, because the
 # cookie paths change with it. Expect logged-in users to be signed out.
-FORCE_SCRIPT_NAME = os.environ.get('VALD_URL_PREFIX', '/new')
+FORCE_SCRIPT_NAME = os.environ.get('VALD_URL_PREFIX', '')
 
 USE_X_FORWARDED_HOST = True
 # Every route in vald/urls.py ends in a slash, so with this off a typed /about
