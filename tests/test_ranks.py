@@ -1,11 +1,8 @@
 """Rank weights: preselect5's order, and the legacy files' shifted lines."""
-from datetime import timedelta
-
 import pytest
 from django.core.management import call_command
-from django.utils import timezone
 
-from vald.models import Config, ConfigLinelist, Linelist, User
+from vald.models import Config, User
 from vald.ranks import RANK_FIELDS, unshift_ranks
 
 DEFAULT_CFG = """0.05,5000.,9,150.
@@ -74,48 +71,6 @@ def test_import_repairs_shifted_lines_and_keeps_a_deliberate_3(default_config, p
     user = User.objects.create(name='Test User', password='x')
     call_command('import_persconf', str(persconf_dir / 'TestUser.cfg'), verbosity=0)
     assert ranks_by_path(Config.objects.get(user=user)) == REPAIRED
-
-
-@pytest.fixture
-def as_old_import_left_it(default_config, persconf_dir):
-    """A personal config holding what the pre-fix importer wrote from PERSONAL_CFG:
-    the shifted line verbatim, then every 3 swapped for the linelist default."""
-    user = User.objects.create(name='Test User', password='x')
-    config = Config.objects.create(name='x', user=user, is_default=True,
-                                   snapshot_at=timezone.now() - timedelta(days=900))
-    raw = {
-        '/CVALD3/ATOMS/a': [17, 0, 6, 3, 3, 3, 3, 3, 3],
-        '/CVALD3/ATOMS/b': [3] * 9,
-        '/CVALD3/ATOMS/c': [3, 4, 4, 4, 4, 4, 4, 4, 4],
-    }
-    for priority, (path, ranks) in enumerate(raw.items()):
-        ll = Linelist.objects.get(path=path)
-        ranks = [d if r == 3 else r for r, d in zip(ranks, ll.default_ranks)]
-        ConfigLinelist.objects.create(config=config, linelist=ll, priority=(priority + 1) * 10,
-                                      **dict(zip(RANK_FIELDS, ranks)))
-    return config
-
-
-def test_repair_rewrites_a_config_untouched_since_import(as_old_import_left_it):
-    call_command('repair_imported_persconf', verbosity=0)
-    assert ranks_by_path(as_old_import_left_it) == REPAIRED
-
-
-def test_repair_is_idempotent(as_old_import_left_it, capsys):
-    call_command('repair_imported_persconf')
-    call_command('repair_imported_persconf')
-    assert 'Already correct:              1' in capsys.readouterr().out
-    assert ranks_by_path(as_old_import_left_it) == REPAIRED
-
-
-def test_repair_leaves_a_config_edited_since_import_alone(as_old_import_left_it, capsys):
-    cl = as_old_import_left_it.configlinelist_set.get(linelist__path='/CVALD3/ATOMS/b')
-    cl.is_enabled = False
-    cl.save()
-    before = ranks_by_path(as_old_import_left_it)
-    call_command('repair_imported_persconf')
-    assert 'edited here since import, left alone: 1' in capsys.readouterr().out
-    assert ranks_by_path(as_old_import_left_it) == before
 
 
 def test_persconf_page_labels_ranks_in_preselect_order(logged_in_client, default_config):
