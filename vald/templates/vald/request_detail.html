@@ -44,7 +44,11 @@ their own choice of browser configuration that selects it.
 <div class="callout callout-warn">
   <div class="callout-title">Stopped at the {{ req.parameters.truncated_at }}-line limit</div>
   <div>This extraction does not reach the end of the wavelength range you asked
-  for. Narrow the range, or restrict the species, to get a complete result.</div>
+  for.{% if req.parameters.hfssplit %} The limit counts lines before HFS
+  splitting, so the file holds more lines than that. The last part of the list
+  is also incomplete: HFS components of lines beyond the cut-off, which would
+  have fallen there, are missing.{% endif %} Narrow the range, or restrict the
+  species, to get a complete result.</div>
 </div>
 {% endif %}
 

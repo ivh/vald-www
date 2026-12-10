@@ -2,7 +2,14 @@
 
 Request Type: {{ request_type }}
 Submitted: {{ submitted }}
-
+{% if truncated_at %}
+WARNING: this extraction stopped at the {{ truncated_at }}-line limit, so it
+does not reach the end of the wavelength range you asked for.{% if hfs %}
+The limit counts lines before HFS splitting, so the file holds more lines
+than that. The last part of the list is also incomplete: HFS components of
+lines beyond the cut-off, which would have fallen there, are missing.{% endif %}
+Narrow the range, or restrict the species, to get a complete result.
+{% endif %}
 Your results are attached to this email and are also available for download:
 
 Main results: {{ download_url }}

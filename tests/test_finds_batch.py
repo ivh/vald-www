@@ -119,6 +119,43 @@ def test_no_email_when_the_box_is_unticked(logged_in_client, monkeypatch, tmp_pa
     assert mailoutbox == []
 
 
+@pytest.mark.django_db(transaction=True)
+def test_truncation_is_stated_in_the_email(logged_in_client, monkeypatch, tmp_path,
+                                           mailoutbox, settings):
+    """The badge is only on the detail page; a user reading just the mail and
+    its attachment would otherwise have only line 1 of the file to go by."""
+    import os
+    settings.VALD_FTP_DIR = tmp_path
+    gz = tmp_path / 'TestUser.000001.gz'
+    gz.write_bytes(os.urandom(500))
+
+    def truncated_run(req, **kw):
+        req.parameters['truncated'] = True
+        req.parameters['truncated_at'] = 500000
+        return (True, str(gz))
+
+    monkeypatch.setattr('vald.backend.submit_request_direct', truncated_run)
+    logged_in_client.post('/submit/', {
+        'reqtype': 'extractall', 'stwvl': '5000', 'endwvl': '5010',
+        'format': 'short', 'email_notify': 'on', 'pconf': 'default',
+        'hfssplit': 'on',
+    })
+    mail = _wait_for_mail(mailoutbox)
+    assert '[truncated]' in mail.subject
+    assert 'stopped at the 500000-line limit' in mail.body
+    assert 'before HFS splitting' in mail.body
+
+
+@pytest.mark.django_db(transaction=True)
+def test_complete_result_email_says_nothing_about_truncation(logged_in_client, monkeypatch,
+                                                             tmp_path, mailoutbox, settings):
+    settings.VALD_MAX_EMAIL_ATTACH_BYTES = 1024 * 1024
+    _email_request(logged_in_client, monkeypatch, settings, tmp_path, 500)
+    mail = _wait_for_mail(mailoutbox)
+    assert 'truncated' not in mail.subject
+    assert 'line limit' not in mail.body
+
+
 # --- R19: results directory must never sit inside a static tree -------------
 
 def test_ftp_dir_is_outside_all_static_dirs(settings):

@@ -925,10 +925,16 @@ def process_request(req_obj, krz_content=None):
                     # Legacy capped it at 68 chars (parserequest.c:1280); the
                     # form allows 200, which makes an unreadable subject line.
                     subject = f"{subject}: {Truncator(comment).chars(68)}"
+                truncated_at = (req_obj.parameters.get('truncated_at')
+                                if req_obj.parameters.get('truncated') else None)
+                if truncated_at:
+                    subject = f"{subject} [truncated]"
 
                 body = render_to_string('vald/email/results_ready.txt', {
                     'request_type': req_obj.request_type,
                     'submitted': req_obj.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    'truncated_at': truncated_at,
+                    'hfs': bool(req_obj.parameters.get('hfssplit')),
                     'download_url': download_url,
                     'bib_download_url': bib_download_url if req_obj.bib_output_exists() else None,
                     'request_url': request_url,

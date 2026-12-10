@@ -509,3 +509,11 @@ def test_stellar_within_the_cap_is_not_reported_as_truncated(run_job):
     run = run_job(**stellar(abundances=''))
     assert run.ok, run.result
     assert not run.truncated
+
+
+def test_stellar_hfs_truncation_is_reported(run_job):
+    run = run_job(**stellar(abundances='', select_max_lines=2,
+                            format_flags=flags(hfs=1)))
+    assert run.ok, run.result
+    assert run.truncated
+    assert 'WARNING: Output was truncated to' in run.text
