@@ -5,6 +5,7 @@
 #
 #     vald.astro.uu.se:443 {
 #             import /etc/caddy/vald.caddy
+#             import /opt/ValdNode/nodes/vald/vamdc.caddy
 #     }
 #
 # `import` takes a file or a glob and pastes its directives in place; paths are
@@ -64,19 +65,8 @@ handle /static/* {
         file_server
 }
 
-# VAMDC data nodes, unchanged.
-handle /atoms-12.07/* {
-        uri strip_prefix /atoms-12.07
-        reverse_proxy unix//run/vamdc-atom/atomnode.socket
-}
-handle /vamdc-all/* {
-        uri strip_prefix /vamdc-all
-        reverse_proxy unix//run/vamdc-all/vald_all.socket
-}
-handle /vamdc-obs/* {
-        uri strip_prefix /vamdc-obs
-        reverse_proxy unix//run/vamdc-obs/vald_obs.socket
-}
+# The VAMDC data nodes (/vamdc-all/, /vamdc-obs/) are in vamdc.caddy of the
+# NodeSoftware, nodes/vald/, imported into the same site block.
 
 # Bookmarks and old completion emails from the /new/ era. Temporary redirect on
 # purpose: a 301 would be cached forever by every browser that ever hit it.
