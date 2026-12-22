@@ -15,3 +15,8 @@ Disallow: /persconf/
 Disallow: /config/
 Disallow: /activate/
 Disallow: /admin/
+# VAMDC nodes: the HTML page at /tap/ links to sample queries (rel=nofollow, a
+# hint only), and each sync request is a full database query that also
+# registers in the VAMDC Query Store.
+Disallow: /vamdc-all/tap/sync
+Disallow: /vamdc-obs/tap/sync
