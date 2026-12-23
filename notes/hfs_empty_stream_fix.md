@@ -52,7 +52,7 @@ through still fails loudly. Patch against SVN r3754 kept at
 `~/vald-local-changes/PATCHES/hfs-empty-stream.patch`.
 
 **Status: applied on both the server and this Mac** (2026-09-07), rebuilt and
-installed in both `bin/`. Not committed to SVN.
+installed in both `bin/`. In SVN since r3759.
 
 An empty HFS extract now behaves like a non-HFS one: `complete`, with an empty
 38-byte `.gz`. Whether that is the right answer is a separate question -- see
@@ -96,12 +96,36 @@ Two lessons worth keeping:
 2. **The reported stage is not the failing stage.** Both of the errors in this
    note name `post_hfs_format5`, and in neither case is it the cause.
 
+## Stellar + HFS with no lines selected
+
+A separate bug with the same trigger, fixed 2026-12-23. The stream is not empty
+here: `select5` writes its header, model and abundances even when it selects
+nothing. `post_hfs_format5` then read the model name as the first transition:
+
+```
+post_hfs_format5 failed: At line 125 of file post_hfs_format5.f
+Fortran runtime error: Bad integer for item 1 in list input
+```
+
+`hfs_pres` and `POST_SELECT` both handle `NLINES=0` already; only the `WLmin`
+read between them did not, so it is now skipped in that case. `WLmin` is not used
+in stellar output. The result is byte-identical to the same request without HFS.
+
+Trigger: extract stellar, 5700-5701 A, detection threshold 0.9999, Teff 8000,
+log g 4.5, HFS on. Covered by the `stellar-hfs` case of
+`test_a_run_matching_nothing_is_reported` (`pytest -m vald_binaries`).
+
+**Status: applied on both the server and this Mac**, and committed to SVN from the
+server (after r3766). Patch kept at
+`~/vald-local-changes/PATCHES/hfs-empty-stellar.patch`.
+
 ## Still open
 
 - `JobRunner._check_stages()` (`vald/job_runner.py:262`) checks downstream-first
   so that a downstream stop reported as upstream SIGPIPE does not mislead. When
   two stages both die with a real error, though, it names the downstream one:
   it reported `post_hfs_format5` when `hfs_pres` was the first real failure.
-- A zero-match extraction returns an empty 38-byte `.gz` marked `complete`, in
-  both the HFS and non-HFS paths. "No lines matched your selection" would be
-  more honest than a file the user has to unpack to discover is empty.
+
+Resolved: a zero-match extraction used to be announced like any other result. The
+runner now records `no_lines` on the request, and the web pages and the email say
+that nothing matched (91629eb).

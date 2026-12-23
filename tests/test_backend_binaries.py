@@ -530,8 +530,10 @@ NOTHING = dict(request_type='extractelement', element='Li 1', max_lines=1000)
     NOTHING,
     dict(NOTHING, format_flags=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]),
     stellar(abundances='', depth_limit=0.9999),
+    stellar(abundances='', depth_limit=0.9999,
+            format_flags=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]),
     dict(request_type='showline', showline_queries=[(5700.0, 0.01, 'Li 1')]),
-], ids=['element', 'element-hfs', 'stellar', 'showline'])
+], ids=['element', 'element-hfs', 'stellar', 'stellar-hfs', 'showline'])
 def test_a_run_matching_nothing_is_reported(run_job, params):
     run = run_job(**params)
     assert run.ok, run.result
