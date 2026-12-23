@@ -1,0 +1,18 @@
+{% autoescape off %}Your VALD request ran without errors, but found no lines matching your criteria.
+
+Request Type: {{ request_type }}
+Submitted: {{ submitted }}
+
+Things worth checking: the wavelength range and its unit, the species{% if request_type == 'extractstellar' %}, the
+detection threshold{% endif %}{% if request_type != 'showline' %}, and any "have ..." requirements, which exclude lines lacking
+that data{% endif %}.
+
+Request details: {{ request_url }}
+
+You can modify and resubmit this request with different parameters from:
+{{ my_requests_url }}
+
+---
+Vienna Atomic Line Database (VALD)
+{{ sitename }}
+{% endautoescape %}

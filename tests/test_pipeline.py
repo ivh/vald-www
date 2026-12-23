@@ -151,6 +151,25 @@ def test_a_complete_run_is_not_flagged_as_truncated(extract):
     assert not extract.config.truncated
 
 
+def test_an_empty_extraction_is_flagged_as_no_lines(extract):
+    ok, result, _ = extract('true', 'cat')
+    assert ok, result
+    assert extract.config.no_lines
+
+
+def test_a_stellar_header_counting_zero_lines_is_flagged_as_no_lines(extract):
+    """select5 writes its model block regardless, so the file is never empty."""
+    preamble = ('5700.0, 5701.0, %d, 5697, 2.0 Wavelength region, lines selected, '
+                'lines processed, Vmicro')
+    ok, result, _ = extract(f'echo "{preamble % 0}"; echo MODEL', 'cat')
+    assert ok, result
+    assert extract.config.no_lines
+
+    ok, result, _ = extract(f'echo "{preamble % 10}"; echo MODEL', 'cat')
+    assert ok, result
+    assert not extract.config.no_lines
+
+
 def test_unrelated_stage_stderr_does_not_flag_truncation(extract):
     """The IEEE underflow notes the real binaries emit must not read as a cap hit."""
     ok, result, _ = extract(

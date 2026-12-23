@@ -321,6 +321,10 @@ def submit_request_direct(request_obj, krz_content=None):
             request_obj.parameters['truncated'] = True
             request_obj.parameters['truncated_at'] = (
                 job_config.max_lines or job_config.select_max_lines)
+        if success:
+            # Stored either way: a rerun reuses the row, and absence means
+            # the row predates this (see Request.output_is_empty).
+            request_obj.parameters['no_lines'] = job_config.no_lines
         if success and job_config.model_used:
             request_obj.parameters['model_used'] = job_config.model_used
         return (success, result)

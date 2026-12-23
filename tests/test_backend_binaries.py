@@ -32,6 +32,7 @@ class Outcome(NamedTuple):
     text: str
     job_dir: Path
     truncated: bool
+    no_lines: bool
 
 
 @pytest.fixture(scope='session')
@@ -65,7 +66,8 @@ def run_job(tmp_path_factory, vald_home, job_results):
             if candidate.suffix == '.gz' and '.bib' not in candidate.name:
                 with gzip.open(candidate, 'rt', errors='replace') as f:
                     text = f.read()
-        return Outcome(ok, result, text, job, config.truncated)
+        return Outcome(ok, result, text, job, config.truncated,
+                       config.no_lines)
 
     def run(**kwargs):
         params = dict(
@@ -517,3 +519,33 @@ def test_stellar_hfs_truncation_is_reported(run_job):
     assert run.ok, run.result
     assert run.truncated
     assert 'WARNING: Output was truncated to' in run.text
+
+
+# --- a run that matches nothing ---------------------------------------------
+
+NOTHING = dict(request_type='extractelement', element='Li 1', max_lines=1000)
+
+
+@pytest.mark.parametrize('params', [
+    NOTHING,
+    dict(NOTHING, format_flags=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]),
+    stellar(abundances='', depth_limit=0.9999),
+    dict(request_type='showline', showline_queries=[(5700.0, 0.01, 'Li 1')]),
+], ids=['element', 'element-hfs', 'stellar', 'showline'])
+def test_a_run_matching_nothing_is_reported(run_job, params):
+    run = run_job(**params)
+    assert run.ok, run.result
+    assert run.no_lines
+
+
+@pytest.mark.parametrize('params', [
+    dict(NOTHING, element='Fe 1'),
+    stellar(abundances=''),
+    # One query of two finding something is a result.
+    dict(request_type='showline',
+         showline_queries=[(5700.0, 0.01, 'Li 1'), (5701.5, 1.0, 'Fe 1')]),
+], ids=['element', 'stellar', 'showline'])
+def test_a_run_matching_something_is_not_reported_as_empty(run_job, params):
+    run = run_job(**params)
+    assert run.ok, run.result
+    assert not run.no_lines

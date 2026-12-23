@@ -24,6 +24,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from . import abundances, krz
+from .converters.parser import parse_stellar_preamble
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,9 @@ SELECT_TRUNCATED = 'WARNING: Output was truncated to'
 # line; the HFS stages pass it through at the same place. A couple of lines of
 # slack in case a stage prepends something later.
 TRUNCATION_HEAD_LINES = 3
+
+# What showline prints, exiting 0, for a query that matches nothing.
+SHOWLINE_NO_LINES = 'Sorry, VALD contains no lines'
 
 # The two numeric fields of a model name format: Teff, then log g - the latter
 # as log g x 10 in the ATLAS9 names ('%02d') and as a signed decimal in the
@@ -187,6 +191,9 @@ class JobConfig:
     # Set by the runner, not by the caller: the job stopped at the line cap.
     # run() returns only (ok, path), so this is how the fact gets back out.
     truncated: bool = False
+
+    # Likewise: the job ran fine and nothing matched.
+    no_lines: bool = False
 
     # Likewise: the basename of the model atmosphere the stellar run resolved
     # to. Worth carrying back because it is not derivable from teff and logg -
@@ -785,6 +792,7 @@ class JobRunner:
         # as the first (well under a second), and a failing one is not fatal -
         # see _showline_html().
         html_fragments = []
+        queries_without_lines = 0
 
         with open(output_file, 'w') as out:
             for i, (wl_center, wl_window, element) in enumerate(queries):
@@ -840,6 +848,9 @@ class JobRunner:
                         out.write(f"Query failed: {complaint}\n")
                         continue
 
+                    if SHOWLINE_NO_LINES in output_text:
+                        queries_without_lines += 1
+
                     # Write output, skipping the interactive prompts
                     # Prompts end after "Which data base information file..."
                     lines = output_text.split('\n')
@@ -881,6 +892,8 @@ class JobRunner:
         # debugging and not web-reachable.
         if failures:
             return (False, "Showline failed for " + "; ".join(failures))
+
+        config.no_lines = bool(queries) and queries_without_lines == len(queries)
 
         final_output = self.ftp_dir / f"{config.client_name}.{config.job_id:06d}.txt"
         self.ftp_dir.mkdir(parents=True, exist_ok=True)
@@ -1152,6 +1165,19 @@ class JobRunner:
             return False
         return any(SELECT_TRUNCATED in line for line in head)
 
+    @staticmethod
+    def _found_no_lines(output_file: Path) -> bool:
+        """Whether an extraction matched nothing.
+
+        presformat5 writes an empty file then, but select5 still writes its
+        header, model and abundance block, so there the count in its first line
+        is what tells.
+        """
+        if output_file.stat().st_size == 0:
+            return True
+        with open(output_file, 'r', errors='replace') as f:
+            return parse_stellar_preamble(f.readline()).get('lines_selected') == 0
+
     def _finalize_output(self, config: JobConfig, output_file: Path,
                          bib_file: Path) -> Tuple[bool, str]:
         """Compress output and move to FTP directory."""
@@ -1159,6 +1185,7 @@ class JobRunner:
         if not output_file.exists():
             return (False, f"Output file not found: {output_file.name}")
 
+        config.no_lines = self._found_no_lines(output_file)
         config.truncated = self._was_truncated(config, output_file)
         if config.truncated:
             logger.info("Job %06d stopped at the line cap in %s",

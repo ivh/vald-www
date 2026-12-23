@@ -1,7 +1,7 @@
 from django.shortcuts import render, redirect
 from django.http import HttpResponse, JsonResponse
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMessage, send_mail
 from django.template.loader import render_to_string
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods
@@ -826,6 +826,147 @@ def start_background_worker(target):
     threading.Thread(target=target, daemon=True).start()
 
 
+def _absolute_url(path):
+    """Full URL for a reversed path, for emails sent without a request object."""
+    base_url = getattr(settings, 'SITE_URL', settings.SITENAME)
+    # Add FORCE_SCRIPT_NAME prefix if configured (e.g., /new).
+    # Django's global_settings defines it as None, so the getattr
+    # default never fires - coerce it or the URLs grow a "None".
+    # reverse() omits the prefix here because script_prefix is a
+    # thread-local that the background thread never had set.
+    script_name = getattr(settings, 'FORCE_SCRIPT_NAME', '') or ''
+    return f"{base_url}{script_name}{path}"
+
+
+def _email_subject(req_obj, outcome):
+    subject = f"VALD {req_obj.request_type} {outcome}"
+    # The user's own label last, as the legacy backend did with
+    # "Subject: Re: <comment>": it is what lets someone match
+    # twenty result mails to the twenty ranges they submitted.
+    comment = req_obj.comment()
+    if comment:
+        # Legacy capped it at 68 chars (parserequest.c:1280); the
+        # form allows 200, which makes an unreadable subject line.
+        subject = f"{subject}: {Truncator(comment).chars(68)}"
+    return subject
+
+
+def _email_context(req_obj):
+    return {
+        'request_type': req_obj.request_type,
+        'submitted': req_obj.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+        'request_url': _absolute_url(
+            reverse('vald:request_detail', kwargs={'uuid': req_obj.uuid})),
+        'my_requests_url': _absolute_url(reverse('vald:my_requests')),
+        'sitename': settings.SITENAME,
+    }
+
+
+def _send_logged(email, req_obj):
+    try:
+        email.send(fail_silently=False)
+    except Exception as email_error:
+        logger.error(f"Failed to send email for request {req_obj.uuid}: {email_error}")
+
+
+def _send_results_email(req_obj):
+    # Filename in the URL, so wget/curl save the result under
+    # its own name instead of index.html.
+    download_path = reverse('vald:download_request',
+                            kwargs={'uuid': req_obj.uuid,
+                                    'filename': req_obj.output_filename})
+    # No bib companion for showline results, and reverse() has
+    # no filename to build from in that case.
+    bib_download_path = reverse(
+        'vald:download_bib_request',
+        kwargs={'uuid': req_obj.uuid,
+                'filename': req_obj.bib_output_filename}
+    ) if req_obj.bib_output_exists() else None
+
+    subject = _email_subject(req_obj, 'results ready')
+    truncated_at = (req_obj.parameters.get('truncated_at')
+                    if req_obj.parameters.get('truncated') else None)
+    if truncated_at:
+        subject = f"{subject} [truncated]"
+
+    body = render_to_string('vald/email/results_ready.txt', {
+        **_email_context(req_obj),
+        'truncated_at': truncated_at,
+        'hfs': bool(req_obj.parameters.get('hfssplit')),
+        'download_url': _absolute_url(download_path),
+        'bib_download_url': _absolute_url(bib_download_path) if bib_download_path else None,
+        'retention': req_obj.retention_description(),
+    })
+
+    # Create email with attachments
+    email = EmailMessage(
+        subject=subject,
+        body=body,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[req_obj.user_email]
+    )
+
+    # Attach the results, but only if small enough that mail
+    # servers won't bounce them; otherwise the links above are
+    # the fallback (R33).
+    max_attach = getattr(settings, 'VALD_MAX_EMAIL_ATTACH_BYTES', 5 * 1024 * 1024)
+    output_path = req_obj.output_path
+    total = 0
+    if output_path and output_path.exists():
+        total += output_path.stat().st_size
+    if req_obj.bib_output_exists():
+        total += req_obj.bib_output_path.stat().st_size
+
+    if total <= max_attach:
+        if output_path and output_path.exists():
+            email.attach_file(str(output_path))
+        if req_obj.bib_output_exists():
+            email.attach_file(str(req_obj.bib_output_path))
+    else:
+        body += ("\n\nNote: the results were too large to attach "
+                 "to this email - please use the download links above.")
+        email.body = body
+
+    _send_logged(email, req_obj)
+
+
+def _send_no_lines_email(req_obj):
+    _send_logged(EmailMessage(
+        subject=_email_subject(req_obj, 'found no lines'),
+        body=render_to_string('vald/email/no_lines.txt', _email_context(req_obj)),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[req_obj.user_email],
+    ), req_obj)
+
+
+def _send_failure_email(req_obj):
+    _send_logged(EmailMessage(
+        subject=_email_subject(req_obj, 'request failed'),
+        body=render_to_string('vald/email/request_failed.txt', {
+            **_email_context(req_obj),
+            'error_message': req_obj.error_message,
+        }),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[req_obj.user_email],
+    ), req_obj)
+
+
+def _record_failure(req_obj, message):
+    """Mark a request failed and, if its owner asked for mail, tell them."""
+    req_obj.status = 'failed'
+    req_obj.error_message = message
+    req_obj.completed_at = timezone.now()
+    try:
+        req_obj.save()
+    except Exception as save_error:
+        logger.exception(f"Failed to save failed status for request {req_obj.uuid}: {save_error}")
+    if req_obj.parameters.get('email_notify'):
+        try:
+            _send_failure_email(req_obj)
+        except Exception:
+            logger.exception(f"Could not compose failure email for request {req_obj.uuid}")
+
+
 def process_request(req_obj, krz_content=None):
     """Run one request to completion, then record it and notify.
 
@@ -883,120 +1024,16 @@ def process_request(req_obj, krz_content=None):
             # Email is an optional extra now, not a delivery choice: the
             # download links exist either way. Absent key means unchecked.
             if req_obj.parameters.get('email_notify'):
-                # Build URLs for email
-                request_path = reverse('vald:request_detail', kwargs={'uuid': req_obj.uuid})
-                # Filename in the URL, so wget/curl save the result under
-                # its own name instead of index.html.
-                download_path = reverse('vald:download_request',
-                                        kwargs={'uuid': req_obj.uuid,
-                                                'filename': req_obj.output_filename})
-                # No bib companion for showline results, and reverse() has
-                # no filename to build from in that case.
-                bib_download_path = reverse(
-                    'vald:download_bib_request',
-                    kwargs={'uuid': req_obj.uuid,
-                            'filename': req_obj.bib_output_filename}
-                ) if req_obj.bib_output_exists() else None
-                my_requests_path = reverse('vald:my_requests')
-
-                # Use SITE_URL as base for email links (no request object in background)
-                base_url = getattr(settings, 'SITE_URL', settings.SITENAME)
-                # Add FORCE_SCRIPT_NAME prefix if configured (e.g., /new).
-                # Django's global_settings defines it as None, so the getattr
-                # default never fires - coerce it or the URLs grow a "None".
-                # reverse() omits the prefix here because script_prefix is a
-                # thread-local that this background thread never had set.
-                script_name = getattr(settings, 'FORCE_SCRIPT_NAME', '') or ''
-                request_url = f"{base_url}{script_name}{request_path}"
-                download_url = f"{base_url}{script_name}{download_path}"
-                bib_download_url = (f"{base_url}{script_name}{bib_download_path}"
-                                    if bib_download_path else None)
-                my_requests_url = f"{base_url}{script_name}{my_requests_path}"
-
-                # Send email
-                from django.core.mail import EmailMessage
-
-                subject = f"VALD {req_obj.request_type} results ready"
-                # The user's own label last, as the legacy backend did with
-                # "Subject: Re: <comment>": it is what lets someone match
-                # twenty result mails to the twenty ranges they submitted.
-                comment = req_obj.comment()
-                if comment:
-                    # Legacy capped it at 68 chars (parserequest.c:1280); the
-                    # form allows 200, which makes an unreadable subject line.
-                    subject = f"{subject}: {Truncator(comment).chars(68)}"
-                truncated_at = (req_obj.parameters.get('truncated_at')
-                                if req_obj.parameters.get('truncated') else None)
-                if truncated_at:
-                    subject = f"{subject} [truncated]"
-
-                body = render_to_string('vald/email/results_ready.txt', {
-                    'request_type': req_obj.request_type,
-                    'submitted': req_obj.created_at.strftime('%Y-%m-%d %H:%M:%S'),
-                    'truncated_at': truncated_at,
-                    'hfs': bool(req_obj.parameters.get('hfssplit')),
-                    'download_url': download_url,
-                    'bib_download_url': bib_download_url if req_obj.bib_output_exists() else None,
-                    'request_url': request_url,
-                    'my_requests_url': my_requests_url,
-                    'retention': req_obj.retention_description(),
-                    'sitename': settings.SITENAME,
-                })
-
-                # Create email with attachments
-                email = EmailMessage(
-                    subject=subject,
-                    body=body,
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    to=[req_obj.user_email]
-                )
-
-                # Attach the results, but only if small enough that mail
-                # servers won't bounce them; otherwise the links above are
-                # the fallback (R33).
-                max_attach = getattr(settings, 'VALD_MAX_EMAIL_ATTACH_BYTES', 5 * 1024 * 1024)
-                output_path = req_obj.output_path
-                total = 0
-                if output_path and output_path.exists():
-                    total += output_path.stat().st_size
-                if req_obj.bib_output_exists():
-                    total += req_obj.bib_output_path.stat().st_size
-
-                if total <= max_attach:
-                    if output_path and output_path.exists():
-                        email.attach_file(str(output_path))
-                    if req_obj.bib_output_exists():
-                        email.attach_file(str(req_obj.bib_output_path))
+                if req_obj.output_is_empty():
+                    _send_no_lines_email(req_obj)
                 else:
-                    body += ("\n\nNote: the results were too large to attach "
-                             "to this email - please use the download links above.")
-                    email.body = body
-
-                # Send email with logging on failure
-                try:
-                    email.send(fail_silently=False)
-                except Exception as email_error:
-                    logger.error(f"Failed to send completion email for request {req_obj.uuid}: {email_error}")
+                    _send_results_email(req_obj)
 
         else:
-            # Processing failed
-            req_obj.status = 'failed'
-            req_obj.error_message = result
-            req_obj.completed_at = timezone.now()
-            try:
-                req_obj.save()
-            except Exception as save_error:
-                logger.exception(f"Failed to save failed status for request {req_obj.uuid}: {save_error}")
+            _record_failure(req_obj, result)
 
     except Exception as e:
-        # Mark request as failed
-        req_obj.status = 'failed'
-        req_obj.error_message = str(e)
-        req_obj.completed_at = timezone.now()
-        try:
-            req_obj.save()
-        except Exception as save_error:
-            logger.exception(f"Failed to save exception status for request {req_obj.uuid}: {save_error}")
+        _record_failure(req_obj, str(e))
     finally:
         release_request(req_obj.uuid)
 

@@ -1,0 +1,15 @@
+{% autoescape off %}Your VALD request failed, so there are no results to download.
+
+Request Type: {{ request_type }}
+Submitted: {{ submitted }}
+{% if error_message %}Error: {{ error_message }}
+{% endif %}
+Request details: {{ request_url }}
+
+You can modify and resubmit this request from:
+{{ my_requests_url }}
+
+---
+Vienna Atomic Line Database (VALD)
+{{ sitename }}
+{% endautoescape %}

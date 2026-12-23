@@ -127,7 +127,7 @@ _STELLAR_PREAMBLE = re.compile(
     r'Wavelength region')
 
 
-def _parse_stellar_preamble(line: str) -> dict[str, Any]:
+def parse_stellar_preamble(line: str) -> dict[str, Any]:
     m = _STELLAR_PREAMBLE.match(line)
     if not m:
         return {}
@@ -370,7 +370,7 @@ def parse(text: str) -> LineList:
     preamble = [line for line in lines[:header_index] if line.strip()]
     if preamble:
         meta['preamble'] = preamble
-        meta.update(_parse_stellar_preamble(preamble[0]))
+        meta.update(parse_stellar_preamble(preamble[0]))
 
     columns = data_columns + TERM_COLUMNS + REFERENCE_COLUMNS
     rows: list[list[Any]] = []

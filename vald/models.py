@@ -263,9 +263,16 @@ class Request(models.Model):
         return f"{days * 24} hours"
 
     def output_is_empty(self):
-        """Check if output file exists but contains no data (just gzip header)"""
+        """Check if the output file exists but holds no lines.
+
+        The size test only serves rows from before the runner recorded no_lines;
+        it misses stellar results, which are never empty files, and long client
+        names, which the gzip header includes.
+        """
         if not self.output_exists():
             return False
+        if 'no_lines' in (self.parameters or {}):
+            return self.parameters['no_lines']
         # Empty gzip is ~20-42 bytes (header only)
         return self.output_path.stat().st_size < 50
 
