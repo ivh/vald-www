@@ -1,0 +1,15 @@
+{% autoescape off %}A VALD request failed while running. The forms should catch bad input, so this may be a case they or the backend do not handle.
+
+Error: {{ error_message }}
+
+Request: {{ request_type }}  {{ description }}
+User: {{ user_email }}{% if user_notified %} (has been mailed about the failure){% endif %}
+Submitted: {{ submitted }}
+UUID: {{ uuid }}
+Job directory: {{ backend_id }}
+
+{{ admin_url }}
+
+---
+{{ sitename }}
+{% endautoescape %}

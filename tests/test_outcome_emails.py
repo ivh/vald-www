@@ -13,6 +13,7 @@ STELLAR_HEADER = (b' 5700.0, 5701.0, 0, 5697, 2.0 Wavelength region, lines selec
 
 @pytest.fixture
 def run_request(approved_user, monkeypatch, tmp_path, settings):
+    settings.VALD_WEBMASTER_EMAIL = 'webmaster@example.com'
     settings.VALD_FTP_DIR = tmp_path
     settings.VALD_WORKING_DIR = tmp_path / 'working'
 
@@ -71,10 +72,16 @@ def test_a_failure_is_mailed_with_its_reason(run_request, mailoutbox):
     req = run_request(ok=False, message='select5 failed: something specific')
 
     assert req.status == 'failed'
-    [mail] = mailoutbox
+    mail, admin_mail = mailoutbox
     assert 'request failed' in mail.subject
     assert 'something specific' in mail.body
     assert mail.to == ['test@example.com']
+    assert '/admin/' not in mail.body
+
+    assert admin_mail.to == ['webmaster@example.com']
+    assert 'something specific' in admin_mail.body
+    assert 'test@example.com' in admin_mail.body
+    assert f'/admin/vald/request/{req.pk}/change/' in admin_mail.body
 
 
 @pytest.mark.django_db
@@ -86,12 +93,18 @@ def test_an_exception_is_mailed_as_a_failure_too(run_request, monkeypatch, mailo
     req = run_request()
 
     assert req.status == 'failed'
-    [mail] = mailoutbox
-    assert 'uploaded model is gone' in mail.body
+    assert len(mailoutbox) == 2
+    assert all('uploaded model is gone' in mail.body for mail in mailoutbox)
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('outcome', [dict(no_lines=True), dict(ok=False, message='boom')])
-def test_neither_is_mailed_when_the_box_is_unticked(run_request, mailoutbox, outcome):
-    run_request(notify=False, **outcome)
+def test_an_unticked_empty_result_mails_nobody(run_request, mailoutbox):
+    run_request(notify=False, no_lines=True)
     assert mailoutbox == []
+
+
+@pytest.mark.django_db
+def test_an_unticked_failure_mails_only_the_admin(run_request, mailoutbox):
+    run_request(notify=False, ok=False, message='boom')
+    [mail] = mailoutbox
+    assert mail.to == ['webmaster@example.com']

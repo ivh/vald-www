@@ -951,8 +951,32 @@ def _send_failure_email(req_obj):
     ), req_obj)
 
 
+def _send_failure_email_to_admin(req_obj):
+    webmaster_email = getattr(settings, 'VALD_WEBMASTER_EMAIL', None)
+    if not webmaster_email:
+        return
+    from .backend import uuid_to_6digit
+
+    _send_logged(EmailMessage(
+        subject=f"[VALD] {req_obj.request_type} request failed",
+        body=render_to_string('vald/email/request_failed_admin.txt', {
+            **_email_context(req_obj),
+            'error_message': req_obj.error_message,
+            'description': req_obj.describe(),
+            'user_email': req_obj.user_email,
+            'user_notified': bool(req_obj.parameters.get('email_notify')),
+            'uuid': req_obj.uuid,
+            'backend_id': f"{uuid_to_6digit(req_obj.uuid):06d}",
+            'admin_url': _absolute_url(
+                reverse('admin:vald_request_change', args=[req_obj.pk])),
+        }),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[webmaster_email],
+    ), req_obj)
+
+
 def _record_failure(req_obj, message):
-    """Mark a request failed and, if its owner asked for mail, tell them."""
+    """Mark a request failed; tell the admin, and its owner if they asked."""
     req_obj.status = 'failed'
     req_obj.error_message = message
     req_obj.completed_at = timezone.now()
@@ -965,6 +989,12 @@ def _record_failure(req_obj, message):
             _send_failure_email(req_obj)
         except Exception:
             logger.exception(f"Could not compose failure email for request {req_obj.uuid}")
+    # Regardless of email_notify: a failure past the form checks is a bug or an
+    # edge case, and the user not asking for mail does not make it less of one.
+    try:
+        _send_failure_email_to_admin(req_obj)
+    except Exception:
+        logger.exception(f"Could not compose admin failure email for request {req_obj.uuid}")
 
 
 def process_request(req_obj, krz_content=None):
